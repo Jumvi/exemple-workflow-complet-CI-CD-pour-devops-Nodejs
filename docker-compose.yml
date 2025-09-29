@@ -1,0 +1,19 @@
+version: '3.8'
+services:
+  app:
+    build: .
+    image: local/adonis-full:local
+    restart: always
+    env_file: .env
+    ports:
+      - "3333:3333"
+  nginx:
+    image: nginx:stable-alpine
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./nginx/conf.d:/etc/nginx/conf.d:ro
+      - ./nginx/html:/var/www/certbot
+    depends_on:
+      - app

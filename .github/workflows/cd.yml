@@ -1,0 +1,70 @@
+name: CD - IaC + Deploy + Post-checks
+
+on:
+  push:
+    branches: [ 'develop', 'main' ]
+
+jobs:
+  provision:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v3
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v2
+      - name: Terraform Init
+        run: terraform init
+        working-directory: ./terraform
+      - name: Terraform Plan
+        run: terraform plan -out=tfplan -input=false
+        working-directory: ./terraform
+        env:
+          DIGITALOCEAN_TOKEN: ${{ secrets.DO_TOKEN }}
+      - name: Terraform Apply
+        run: terraform apply -auto-approve tfplan
+        working-directory: ./terraform
+        env:
+          DIGITALOCEAN_TOKEN: ${{ secrets.DO_TOKEN }}
+
+  build_and_push:
+    needs: provision
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v3
+      - name: Login to Docker Hub
+        uses: docker/login-action@v2
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - name: Build image
+        run: docker build -t ${{ secrets.DOCKERHUB_USERNAME }}/adonis-full:${{ github.sha }} .
+      - name: Push image
+        run: docker push ${{ secrets.DOCKERHUB_USERNAME }}/adonis-full:${{ github.sha }}
+
+  deploy:
+    needs: build_and_push
+    runs-on: ubuntu-latest
+    steps:
+      - name: Deploy via SSH and docker-compose
+        uses: appleboy/ssh-action@v0.1.10
+        with:
+          host: ${{ secrets.SERVER_IP }}
+          username: ${{ secrets.SERVER_USER }}
+          key: ${{ secrets.SSH_PRIVATE_KEY }}
+          script: |
+            mkdir -p /opt/adonis && cd /opt/adonis
+            docker pull ${{ secrets.DOCKERHUB_USERNAME }}/adonis-full:${{ github.sha }} || true
+            docker compose pull || true
+            docker compose up -d --remove-orphans
+
+  post_checks:
+    needs: deploy
+    runs-on: ubuntu-latest
+    steps:
+      - name: Wait for service
+        run: sleep 15
+      - name: Health check
+        run: curl -f https://api.example.com/health
+      - name: OWASP ZAP baseline (DAST)
+        uses: zaproxy/action-baseline@v0.7.0
+        with:
+          target: 'https://api.example.com'

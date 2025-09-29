@@ -1,0 +1,45 @@
+name: CI - Full checks
+
+on:
+  pull_request:
+    branches: [ 'develop', 'main' ]
+  push:
+    branches: [ 'develop', 'main' ]
+
+jobs:
+  ci:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v3
+      - name: Setup Node.js
+        uses: actions/setup-node@v3
+        with:
+          node-version: '18'
+          cache: 'npm'
+      - name: Install deps
+        run: npm ci
+        working-directory: ./app
+      - name: Lint
+        run: npm run lint
+        working-directory: ./app
+      - name: Unit tests
+        run: npm run test:unit
+        working-directory: ./app
+      - name: Integration tests
+        run: npm run test:integration
+        working-directory: ./app
+      - name: Coverage
+        run: npm run coverage
+        working-directory: ./app
+      - name: npm audit (SCA)
+        run: npm audit --audit-level=high
+        working-directory: ./app
+      - name: Run CodeQL (SAST)
+        uses: github/codeql-action/init@v2
+        with:
+          languages: javascript
+      - name: Perform CodeQL Analysis
+        uses: github/codeql-action/analyze@v2
+      - name: Gitleaks (secrets scan)
+        uses: zricethezav/gitleaks-action@v2
